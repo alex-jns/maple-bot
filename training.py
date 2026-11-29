@@ -45,14 +45,20 @@ async def start(
     await interaction.response.send_message(
         f"Training area: {area}\n"
         f"Starting level: {level}\n"
-        f"Starting EXP: {exp}\n"
-        f"Starting mesos: {mesos}",
+        f"Starting EXP: {exp:,}\n"
+        f"Starting mesos: {mesos:,}",
         ephemeral=True,
     )
 
 # Adds an end command to the training group
 @training.command(name="end", description="End a training session.")
-async def end(interaction: discord.Interaction):
+async def end(
+    interaction: discord.Interaction,
+    level: int,
+    exp: int,
+    mesos: int,
+):
+
     # Look up the session using the ID of the player who ran the command
     session = active_sessions.get(interaction.user.id)
 
@@ -60,13 +66,28 @@ async def end(interaction: discord.Interaction):
     if session is None:
         await interaction.response.send_message(
             "You don't have an active session. Use /training start first.",
-            ephemeral=True
+            ephemeral=True,
         )
         return
 
-    # Now that we have a valid session, display a message
+    # For now we'll just calculate exp changes without level up case
+    if level != session["level"]:
+        await interaction.response.send_message(
+            "This version does not take into account level changes.",
+            ephemeral=True,
+        )
+        return
+
+    # Find the difference of start and end values
+    # Players can lose up to 10% EXP on death, so negative values are valid
+    exp_change = exp - session["exp"]
+    meso_change = mesos - session["mesos"]
     area = session["area"]
+
+    # Show the final message
     await interaction.response.send_message(
-        f"Found your active training session at {area}.",
-        ephemeral=True
+        f"Training area: {area}\n"
+        f"Net EXP change: {exp_change:+,}\n"
+        f"Net meso change: {meso_change:+,}",
+        ephemeral=True,
     )

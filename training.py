@@ -1,6 +1,7 @@
 import discord
 from discord import app_commands
 from datetime import datetime, timezone
+from database import get_total_exp_to_reach
 
 # Creates the training command group
 training = app_commands.Group(
@@ -27,7 +28,7 @@ async def start(
     # Check if user is mid-session before starting a new one
     if user_id in active_sessions:
         await interaction.response.send_message(
-            "You already have an active training session.",
+            "You already have an active training session. Use /training end when you're ready to finish!",
             ephemeral=True,
         )
         return
@@ -41,14 +42,22 @@ async def start(
         "started_at": datetime.now(timezone.utc),
     }
 
-    # Confirm what was saved in a private reply
-    await interaction.response.send_message(
-        f"Training area: {area}\n"
-        f"Starting level: {level}\n"
-        f"Starting EXP: {exp:,}\n"
-        f"Starting mesos: {mesos:,}",
-        ephemeral=True,
+    # Match the orange accent used in the training results
+    embed = discord.Embed(
+        title="🍁 Training Started!",
+        description=f"**{area}** · Level {level}",
+        color=0xE67E22,
     )
+
+    # Show the starting values side by side when there's room
+    embed.add_field(name="Starting EXP ✨", value=f"{exp:,}", inline=True)
+    embed.add_field(name="Starting Mesos 🪙", value=f"{mesos:,}", inline=True)
+
+    # Tell the player how to finish the session
+    embed.set_footer(text="Use /training end when you finish training.")
+
+    # Show the confirmation to the channel
+    await interaction.response.send_message(embed=embed)
 
 # Adds an end command to the training group
 @training.command(name="end", description="End a training session.")
@@ -65,22 +74,37 @@ async def end(
     # A dictionary.get() returns None if key is missing (no session)
     if session is None:
         await interaction.response.send_message(
-            "You don't have an active session. Use /training start first.",
+            "You haven't started a training session yet. Use /training start to begin!",
             ephemeral=True,
         )
         return
 
-    # For now we'll just calculate exp changes without level up case
-    if level != session["level"]:
+    # Look up the EXP needed to reach level from level 1
+    starting_level = session["level"]
+    starting_base = get_total_exp_to_reach(starting_level)
+    ending_base = get_total_exp_to_reach(level)
+
+    # Level must be a valid number between 1 and 100
+    if starting_base is None or ending_base is None:
         await interaction.response.send_message(
-            "This version does not take into account level changes.",
+            "Enter a level from 1 to 100!",
+            ephemeral=True,
+        )
+        return
+
+    # If ending level is lower, probably operator error
+    if level < starting_level:
+        await interaction.response.send_message(
+            f"Your entered a level of {level}, which is lower than your starting level of {starting_level}. Please check it and try again!",
             ephemeral=True,
         )
         return
 
     # Find the difference of start and end values
-    # Players can lose up to 10% EXP on death, so negative values are valid
-    exp_change = exp - session["exp"]
+    # Players can lose up to 10% EXP on death, so negative values are valid (cannot level down)
+    starting_total = starting_base + session["exp"]
+    ending_total = ending_base + exp
+    exp_change = ending_total - starting_total
     meso_change = mesos - session["mesos"]
     area = session["area"]
 
@@ -88,10 +112,10 @@ async def end(
     elapsed = datetime.now(timezone.utc) - session["started_at"]
     elapsed_seconds = elapsed.total_seconds()
 
-    # Difference can't be less than zero
+    # Difference can't be less than or equal to zero
     if elapsed_seconds <= 0:
         await interaction.response.send_message(
-            "Session duration is less than zero.",
+            "I couldn't measure the session time. Try /training end again in a moment!",
             ephemeral=True,
         )
         return
@@ -101,16 +125,31 @@ async def end(
     exp_per_hour = exp_change / elapsed_hours
     mesos_per_hour = meso_change / elapsed_hours
 
-    # Show the final message
-    await interaction.response.send_message(
-        f"Training area: {area}\n"
-        f"Duration: {elapsed_seconds / 60:.1f} minutes\n"
-        f"Net EXP change: {exp_change:+,}\n"
-        f"Net meso change: {meso_change:+,}\n"
-        f"Net EXP per hour: {exp_per_hour:+,.0f}\n"
-        f"Net mesos per hour: {mesos_per_hour:+,.0f}",
-        ephemeral=True,
+    # Build a results card with a maple-orange accent
+    embed = discord.Embed(
+        title="🍁 Training Complete!",
+        description=(
+            f"**{area}**\n"
+            f"Level {starting_level} → {level} · "
+            f"{elapsed_seconds / 60:.1f} minutes"
+        ),
+        color=0xE67E22,
     )
+
+    # Put the net change and hourly rate together for each stat
+    embed.add_field(
+        name="EXP ✨",
+        value=f"**{exp_change:+,}**\n{exp_per_hour:+,.0f} EXP/hr",
+        inline=True,
+    )
+    embed.add_field(
+        name="Mesos 🪙",
+        value=f"**{meso_change:+,}**\n{mesos_per_hour:+,.0f} mesos/hr",
+        inline=True,
+    )
+
+    # Send the card to the channel
+    await interaction.response.send_message(embed=embed)
 
     # Finally, clear the session so the user can start another
     user_id = interaction.user.id

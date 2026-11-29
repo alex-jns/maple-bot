@@ -111,3 +111,8 @@ async def end(
         f"Net mesos per hour: {mesos_per_hour:+,.0f}",
         ephemeral=True,
     )
+
+    # Finally, clear the session so the user can start another
+    user_id = interaction.user.id
+    if active_sessions.get(user_id) is session:
+        del active_sessions[user_id]

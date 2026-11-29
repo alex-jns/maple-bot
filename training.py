@@ -84,10 +84,30 @@ async def end(
     meso_change = mesos - session["mesos"]
     area = session["area"]
 
+    # Now to find the elapsed time (now - start)
+    elapsed = datetime.now(timezone.utc) - session["started_at"]
+    elapsed_seconds = elapsed.total_seconds()
+
+    # Difference can't be less than zero
+    if elapsed_seconds <= 0:
+        await interaction.response.send_message(
+            "Session duration is less than zero.",
+            ephemeral=True,
+        )
+        return
+
+    # Convert seconds to hours (timedelta has no total_hours method)
+    elapsed_hours = elapsed_seconds / 3600
+    exp_per_hour = exp_change / elapsed_hours
+    mesos_per_hour = meso_change / elapsed_hours
+
     # Show the final message
     await interaction.response.send_message(
         f"Training area: {area}\n"
+        f"Duration: {elapsed_seconds / 60:.1f} minutes\n"
         f"Net EXP change: {exp_change:+,}\n"
-        f"Net meso change: {meso_change:+,}",
+        f"Net meso change: {meso_change:+,}\n"
+        f"Net EXP per hour: {exp_per_hour:+,.0f}\n"
+        f"Net mesos per hour: {mesos_per_hour:+,.0f}",
         ephemeral=True,
     )

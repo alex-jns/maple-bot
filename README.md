@@ -1,6 +1,11 @@
-# Maple Bot
+<h1 align="center">MapleStory Classic World Helper</h1>
 
-A Discord bot intended to help MapleStory Classic World players gather and compare data.
+<p align="center">Track your MapleStory Classic World training in Discord! Save your character profile and see your net EXP and mesos per session and per hour!</p>
+
+<p align="center">
+  <img src="./banner.png" alt="Pixel art of a MapleStory character in a forest clearing"><br>
+  <sub>Banner image from <a href="https://msclassicfashion.com/en">MapleStory Classic Fashion</a>.</sub>
+</p>
 
 ## Local setup
 
@@ -60,13 +65,13 @@ Wait for `Connected as ...!` in the terminal, then run `/hello` in your test ser
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `/hello` | Replies with `Hello, world!` to check that the bot is responding. |
-| `/profile edit` | Creates or updates your profile. Enter your level, then choose your character’s class. |
-| `/profile show` | Shows your saved level and class privately. |
-| `/training start` | Enter your training area, current EXP, and current mesos. The bot uses the level and class from your saved profile. |
-| `/training end` | Enter your ending level, EXP, and mesos. The bot shows the duration, net changes, and hourly rates, and updates your saved level if it changed. |
+| Command           | What it does                                                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/hello`          | Replies with `Hello, world!` to check that the bot is responding.                                                                               |
+| `/profile edit`   | Creates or updates your profile. Enter your level, then choose your character’s class.                                                          |
+| `/profile show`   | Shows your saved level and class privately.                                                                                                     |
+| `/training start` | Enter your training area, current EXP, and current mesos. The bot uses the level and class from your saved profile.                             |
+| `/training end`   | Enter your ending level, EXP, and mesos. The bot shows the duration, net changes, and hourly rates, and updates your saved level if it changed. |
 
 Training sessions can span level-ups. Profiles are saved in the local `player_data.db` file. Active training sessions are cleared when the bot restarts.
 
@@ -79,4 +84,4 @@ The `level_exp` table in `classic_exp.db` contains the MapleStory Classic World 
 
 ## License
 
-Maple Bot is released under the [MIT License](LICENSE).
+This project is released under the [MIT License](LICENSE).

@@ -179,3 +179,12 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# VS Code
+.vscode
+
+# Local player data and SQLite companion files
+/player_data.db
+/player_data.db-journal
+/player_data.db-wal
+/player_data.db-shm

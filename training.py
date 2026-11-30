@@ -1,0 +1,241 @@
+import discord
+from discord import app_commands
+from datetime import datetime, timezone
+from sqlalchemy.exc import SQLAlchemyError
+from database import get_total_exp_to_reach, get_player_profile, update_player_level, get_exp_to_next
+
+
+# Creates the training command group
+training = app_commands.Group(
+    name="training",
+    description="Track MapleStory training sessions.",
+)
+
+# Keep one active session per Discord user ID.
+active_sessions = {}
+
+# Validate user inputs for starting and ending
+def get_training_input_error(level: int, exp: int, mesos: int) -> str | None:
+
+    # Players enter their current EXP and meso; cannot be negative
+    if exp < 0 or mesos < 0:
+        return "Enter your current EXP and mesos as zero or higher!"
+
+    # Consider the level cap; EXP is locked at 0
+    if level == 100:
+        if exp != 0:
+            return "Enter 0 EXP at level 100 because there's no next level!"
+        return None
+
+    # Level must be between 1 and 100
+    exp_limit = get_exp_to_next(level)
+    if exp_limit is None:
+        return "Enter a character level from 1 to 100!"
+
+    # Cannot have more EXP than EXP to next level
+    if exp >= exp_limit:
+        return f"At level {level}, enter EXP from 0 to {exp_limit - 1:,}!"
+
+    # None means the values passed all the checks
+    return None
+
+# Adds a start command to the training group
+@training.command(name="start", description="Start a training session.")
+async def start(
+    interaction: discord.Interaction,
+    area: str,
+    exp: int,
+    mesos: int,
+):
+    
+    # Gets the user's id
+    user_id = interaction.user.id
+
+    # Check if user is mid-session before starting a new one
+    if user_id in active_sessions:
+        await interaction.response.send_message(
+            "You already have an active training session. Use /training end when you're ready to finish!",
+            ephemeral=True,
+        )
+        return
+
+    # Load the player's saved level and class before starting the timer
+    profile = get_player_profile(user_id)
+
+    if profile is None:
+        await interaction.response.send_message(
+            "Set up your character with /profile edit, then try /training start again!",
+            ephemeral=True,
+        )
+        return
+
+    level = profile["level"]
+    character_class = profile["character_class"]
+
+    # Check for correct inputs
+    error = get_training_input_error(level, exp, mesos)
+
+    # If inputs are wrong, send a private message
+    if error is not None:
+        await interaction.response.send_message(error, ephemeral=True)
+        return
+
+    # Strip spaces so an area made entirely of spaces counts as empty.
+    area = area.strip()
+    if not area:
+        await interaction.response.send_message(
+            "Enter a training area, such as Ant Tunnel!",
+            ephemeral=True,
+        )
+        return
+
+    # Save these values so /training end can look them up later
+    active_sessions[user_id] = {
+        "area": area,
+        "level": level,
+        "character_class": character_class,
+        "exp": exp,
+        "mesos": mesos,
+        "started_at": datetime.now(timezone.utc),
+    }
+
+    # Match the orange accent used in the training results
+    embed = discord.Embed(
+        title="🍁 Training Started!",
+        description=f"**{area}** · Level {level} {character_class}",
+        color=0xE67E22,
+    )
+
+    # Show the starting values side by side when there's room
+    embed.add_field(name="Starting EXP ✨", value=f"{exp:,}", inline=True)
+    embed.add_field(name="Starting Mesos 🪙", value=f"{mesos:,}", inline=True)
+
+    # Tell the player how to finish the session
+    embed.set_footer(text="Use /training end when you finish training.")
+
+    # Show the confirmation to the channel
+    await interaction.response.send_message(embed=embed)
+
+# Adds an end command to the training group
+@training.command(name="end", description="End a training session.")
+async def end(
+    interaction: discord.Interaction,
+    level: int,
+    exp: int,
+    mesos: int,
+):
+
+    # Look up the session using the ID of the player who ran the command
+    session = active_sessions.get(interaction.user.id)
+
+    # A dictionary.get() returns None if key is missing (no session)
+    if session is None:
+        await interaction.response.send_message(
+            "You haven't started a training session yet. Use /training start to begin!",
+            ephemeral=True,
+        )
+        return
+
+    # Look up the EXP needed to reach level from level 1
+    starting_level = session["level"]
+    starting_base = get_total_exp_to_reach(starting_level)
+    ending_base = get_total_exp_to_reach(level)
+
+    # Level must be a valid number between 1 and 100
+    if starting_base is None or ending_base is None:
+        await interaction.response.send_message(
+            "Enter a level from 1 to 100!",
+            ephemeral=True,
+        )
+        return
+
+    # If ending level is lower, probably operator error
+    if level < starting_level:
+        await interaction.response.send_message(
+            f"Your entered a level of {level}, which is lower than your starting level of {starting_level}. Please check it and try again!",
+            ephemeral=True,
+        )
+        return
+
+    # Check for valid user inputs
+    error = get_training_input_error(level, exp, mesos)
+
+    # If user inputs are incorrect, send private message
+    if error is not None:
+        await interaction.response.send_message(error, ephemeral=True)
+        return
+
+    # Find the difference of start and end values
+    # Players can lose up to 10% EXP on death, so negative values are valid (cannot level down)
+    starting_total = starting_base + session["exp"]
+    ending_total = ending_base + exp
+    exp_change = ending_total - starting_total
+    meso_change = mesos - session["mesos"]
+    area = session["area"]
+
+    # Now to find the elapsed time (now - start)
+    elapsed = datetime.now(timezone.utc) - session["started_at"]
+    elapsed_seconds = elapsed.total_seconds()
+
+    # Difference can't be less than or equal to zero
+    if elapsed_seconds <= 0:
+        await interaction.response.send_message(
+            "I couldn't measure the session time. Try /training end again in a moment!",
+            ephemeral=True,
+        )
+        return
+
+    # Convert seconds to hours (timedelta has no total_hours method)
+    elapsed_hours = elapsed_seconds / 3600
+    exp_per_hour = exp_change / elapsed_hours
+    mesos_per_hour = meso_change / elapsed_hours
+
+    # Build a results card with a maple-orange accent
+    embed = discord.Embed(
+        title="🍁 Training Complete!",
+        description=(
+            f"**{area}**\n"
+            f"Level {starting_level} → {level} · "
+            f"{elapsed_seconds / 60:.1f} minutes"
+        ),
+        color=0xE67E22,
+    )
+
+    # Put the net change and hourly rate together for each stat
+    embed.add_field(
+        name="EXP ✨",
+        value=f"**{exp_change:+,}**\n{exp_per_hour:+,.0f} EXP/hr",
+        inline=True,
+    )
+    embed.add_field(
+        name="Mesos 🪙",
+        value=f"**{meso_change:+,}**\n{mesos_per_hour:+,.0f} mesos/hr",
+        inline=True,
+    )
+
+    # Save the new level before announcing the result and closing the session
+    if level != starting_level:
+        try:
+            updated = update_player_level(
+                user_id=interaction.user.id,
+                starting_level=starting_level,
+                starting_class=session["character_class"],
+                ending_level=level,
+            )
+        except SQLAlchemyError:
+            await interaction.response.send_message(
+                "I couldn't save your new level because your session is still open. Try /training end again in a moment!",
+                ephemeral=True,
+            )
+            return
+
+        if not updated:
+            embed.set_footer(text="Your profile changed during this session!")
+
+    # Send the card to the channel
+    await interaction.response.send_message(embed=embed)
+
+    # Finally, clear the session so the user can start another
+    user_id = interaction.user.id
+    if active_sessions.get(user_id) is session:
+        del active_sessions[user_id]

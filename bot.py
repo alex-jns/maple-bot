@@ -1,9 +1,12 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
-import getpass
+
 import discord
 from discord import app_commands
+from database import initialize_player_database
+from training import training
+from profiles import profiles
 
 # Use Discord's standard set of events
 # These are enough to connect the bot without reading message contents
@@ -11,6 +14,16 @@ intents = discord.Intents.default()
 
 class MapleClient(discord.Client):
     async def setup_hook(self):
+
+        # Create the local profile table before players can run commands
+        initialize_player_database()
+
+        # Add /training and its commands to the tree
+        tree.add_command(training)
+
+        # Add /profiles and its commands to the tree
+        tree.add_command(profiles)
+        
         # Register our slash commands with Discord when the bot starts.
         await tree.sync()
 
@@ -36,13 +49,12 @@ load_dotenv(env_path)
 token = os.getenv("DISCORD_TOKEN")
 
 # Stop with a helpful message if the token is missing or empty
-if not token:
-    raise ValueError("DISCORD_TOKEN is missing. Check your .env file.")
+if not token: raise ValueError("DISCORD_TOKEN is missing. Check your .env file.")
 
 @tree.command(name="hello", description="Say hello to the bot.")
 async def hello(interaction: discord.Interaction):
-    # An interaction represents someone using our slash command.
-    # Respond in the channel where they used it.
+    # An interaction represents someone using the slash command
+    # Respond in the channel where they used it
     await interaction.response.send_message("Hello, world!")
 
 # Log in and keep the bot running until we stop the program

@@ -60,17 +60,19 @@ Wait for `Connected as ...!` in the terminal, then run `/hello` in your test ser
 
 ## Commands
 
-| Command           | What it does                                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| `/hello`          | Replies with `Hello, world!` to check that the bot is responding.                                            |
-| `/training start` | Starts a session with your training area, character level, current EXP, and current mesos.                   |
-| `/training end`   | Ends your session using your final level, EXP, and mesos. Shows the duration, net changes, and hourly rates. |
+| Command | What it does |
+| --- | --- |
+| `/hello` | Replies with `Hello, world!` to check that the bot is responding. |
+| `/profile edit` | Creates or updates your profile. Enter your level, then choose your character’s class. |
+| `/profile show` | Shows your saved level and class privately. |
+| `/training start` | Enter your training area, current EXP, and current mesos. The bot uses the level and class from your saved profile. |
+| `/training end` | Enter your ending level, EXP, and mesos. The bot shows the duration, net changes, and hourly rates, and updates your saved level if it changed. |
 
-The tracker currently supports sessions where your character stays at the same level. Restarting the bot clears active sessions.
+Training sessions can span level-ups. Profiles are saved in the local `player_data.db` file. Active training sessions are cleared when the bot restarts.
 
 ## Sources
 
-The `level_exp` table in `database.db` contains the MapleStory Classic World Grand Launch EXP curve. It covers levels 1–100, with no next-level requirement at the level cap.
+The `level_exp` table in `classic_exp.db` contains the MapleStory Classic World Grand Launch EXP curve. It covers levels 1–100, with no next-level requirement at the level cap.
 
 - [NiaMeowDB’s MapleStory Classic EXP table](https://meowdb.com/msclassic/guides/exp-table-level-1-to-100) provided the formulas used to generate the level-up requirements.
 - [MS-Classic’s Grand Launch EXP table](https://ms-classic.com/guides/exp-table-level-1-100) was used to cross-check key level requirements and cumulative EXP totals.

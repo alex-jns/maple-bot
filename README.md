@@ -11,7 +11,11 @@
 
 You’ll need Python 3.11 or newer and a Discord server where you have **Manage Server** permission. Clone or download this repository, then open a terminal in the folder containing `bot.py`.
 
+The Discord bot and the local API run in separate terminals and use the same virtual environment. `/profile show` calls the API to read your saved profile from SQLite.
+
 ### 1. Create a virtual environment and install dependencies
+
+The dependencies in `requirements.txt` include FastAPI for the API, Uvicorn to run it, and HTTPX so the bot can call it.
 
 On Windows (PowerShell):
 
@@ -45,7 +49,27 @@ python3 -m venv .venv
 
 Keep your token private. Git ignores `.env`.
 
-### 3. Run and test the bot
+### 3. Start the local API
+
+On Windows (PowerShell):
+
+```powershell
+# Run the FastAPI app defined in api.py.
+.\.venv\Scripts\python.exe -m uvicorn api:app --host 127.0.0.1 --port 8000
+```
+
+On macOS or Linux:
+
+```bash
+# Run the FastAPI app defined in api.py.
+.venv/bin/python -m uvicorn api:app --host 127.0.0.1 --port 8000
+```
+
+Open the [local API docs](http://127.0.0.1:8000/docs) to check that the server is running. Leave this terminal open.
+
+### 4. Run and test the bot
+
+Open a second terminal in the project folder.
 
 On Windows (PowerShell):
 
@@ -61,7 +85,7 @@ On macOS or Linux:
 .venv/bin/python bot.py
 ```
 
-Wait for `Connected as ...!` in the terminal, then run `/hello` in your test server. The bot should reply `Hello, world!`. Press **Ctrl+C** in the terminal to stop it.
+Wait for `Connected as ...!` in the terminal. In your test server, run `/hello` to check the bot connection. Then set up a profile with `/profile edit` and run `/profile show`. The bot should show your profile, and the API terminal should log a `GET /profiles/...` request. Press **Ctrl+C** in each terminal to stop the bot and API.
 
 ## Commands
 

@@ -2,7 +2,7 @@ import discord
 from discord import app_commands
 from datetime import datetime, timezone
 from sqlalchemy.exc import SQLAlchemyError
-from database import get_total_exp_to_reach, get_player_profile, update_player_level
+from database import get_total_exp_to_reach, get_player_profile, update_player_level, get_exp_to_next
 
 
 # Creates the training command group
@@ -13,6 +13,31 @@ training = app_commands.Group(
 
 # Keep one active session per Discord user ID.
 active_sessions = {}
+
+# Validate user inputs for starting and ending
+def get_training_input_error(level: int, exp: int, mesos: int) -> str | None:
+
+    # Players enter their current EXP and meso; cannot be negative
+    if exp < 0 or mesos < 0:
+        return "Enter your current EXP and mesos as zero or higher!"
+
+    # Consider the level cap; EXP is locked at 0
+    if level == 100:
+        if exp != 0:
+            return "Enter 0 EXP at level 100 because there's no next level!"
+        return None
+
+    # Level must be between 1 and 100
+    exp_limit = get_exp_to_next(level)
+    if exp_limit is None:
+        return "Enter a character level from 1 to 100!"
+
+    # Cannot have more EXP than EXP to next level
+    if exp >= exp_limit:
+        return f"At level {level}, enter EXP from 0 to {exp_limit - 1:,}!"
+
+    # None means the values passed all the checks
+    return None
 
 # Adds a start command to the training group
 @training.command(name="start", description="Start a training session.")
@@ -46,6 +71,23 @@ async def start(
 
     level = profile["level"]
     character_class = profile["character_class"]
+
+    # Check for correct inputs
+    error = get_training_input_error(level, exp, mesos)
+
+    # If inputs are wrong, send a private message
+    if error is not None:
+        await interaction.response.send_message(error, ephemeral=True)
+        return
+
+    # Strip spaces so an area made entirely of spaces counts as empty.
+    area = area.strip()
+    if not area:
+        await interaction.response.send_message(
+            "Enter a training area, such as Ant Tunnel!",
+            ephemeral=True,
+        )
+        return
 
     # Save these values so /training end can look them up later
     active_sessions[user_id] = {
@@ -113,6 +155,14 @@ async def end(
             f"Your entered a level of {level}, which is lower than your starting level of {starting_level}. Please check it and try again!",
             ephemeral=True,
         )
+        return
+
+    # Check for valid user inputs
+    error = get_training_input_error(level, exp, mesos)
+
+    # If user inputs are incorrect, send private message
+    if error is not None:
+        await interaction.response.send_message(error, ephemeral=True)
         return
 
     # Find the difference of start and end values

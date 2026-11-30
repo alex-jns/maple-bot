@@ -43,6 +43,14 @@ player_profiles = Table(
     Column("character_class", String, nullable=False),
 )
 
+# Find out how much EXP is needed to reach the next level
+def get_exp_to_next(level: int) -> int | None:
+
+    query = select(level_exp.c.exp_to_next).where(level_exp.c.level == level)
+
+    with exp_engine.connect() as connection:
+        return connection.execute(query).scalar_one_or_none()
+
 # Create the player_data.db if it does not exist
 def initialize_player_database() -> None:
 

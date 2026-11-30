@@ -182,3 +182,9 @@ cython_debug/
 
 # VS Code
 .vscode
+
+# Local player data and SQLite companion files
+/player_data.db
+/player_data.db-journal
+/player_data.db-wal
+/player_data.db-shm

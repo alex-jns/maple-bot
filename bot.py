@@ -1,10 +1,12 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
-from training import training
 
 import discord
 from discord import app_commands
+from database import initialize_player_database
+from training import training
+from profiles import profiles
 
 # Use Discord's standard set of events
 # These are enough to connect the bot without reading message contents
@@ -12,8 +14,15 @@ intents = discord.Intents.default()
 
 class MapleClient(discord.Client):
     async def setup_hook(self):
+
+        # Create the local profile table before players can run commands
+        initialize_player_database()
+
         # Add /training and its commands to the tree
         tree.add_command(training)
+
+        # Add /profiles and its commands to the tree
+        tree.add_command(profiles)
         
         # Register our slash commands with Discord when the bot starts.
         await tree.sync()

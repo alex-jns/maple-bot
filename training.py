@@ -1,7 +1,9 @@
 import discord
 from discord import app_commands
 from datetime import datetime, timezone
-from database import get_total_exp_to_reach
+from sqlalchemy.exc import SQLAlchemyError
+from database import get_total_exp_to_reach, get_player_profile, update_player_level
+
 
 # Creates the training command group
 training = app_commands.Group(
@@ -17,7 +19,6 @@ active_sessions = {}
 async def start(
     interaction: discord.Interaction,
     area: str,
-    level: int,
     exp: int,
     mesos: int,
 ):
@@ -33,10 +34,24 @@ async def start(
         )
         return
 
+    # Load the player's saved level and class before starting the timer
+    profile = get_player_profile(user_id)
+
+    if profile is None:
+        await interaction.response.send_message(
+            "Set up your character with /profile edit, then try /training start again!",
+            ephemeral=True,
+        )
+        return
+
+    level = profile["level"]
+    character_class = profile["character_class"]
+
     # Save these values so /training end can look them up later
     active_sessions[user_id] = {
         "area": area,
         "level": level,
+        "character_class": character_class,
         "exp": exp,
         "mesos": mesos,
         "started_at": datetime.now(timezone.utc),
@@ -45,7 +60,7 @@ async def start(
     # Match the orange accent used in the training results
     embed = discord.Embed(
         title="🍁 Training Started!",
-        description=f"**{area}** · Level {level}",
+        description=f"**{area}** · Level {level} {character_class}",
         color=0xE67E22,
     )
 
@@ -147,6 +162,25 @@ async def end(
         value=f"**{meso_change:+,}**\n{mesos_per_hour:+,.0f} mesos/hr",
         inline=True,
     )
+
+    # Save the new level before announcing the result and closing the session
+    if level != starting_level:
+        try:
+            updated = update_player_level(
+                user_id=interaction.user.id,
+                starting_level=starting_level,
+                starting_class=session["character_class"],
+                ending_level=level,
+            )
+        except SQLAlchemyError:
+            await interaction.response.send_message(
+                "I couldn't save your new level because your session is still open. Try /training end again in a moment!",
+                ephemeral=True,
+            )
+            return
+
+        if not updated:
+            embed.set_footer(text="Your profile changed during this session!")
 
     # Send the card to the channel
     await interaction.response.send_message(embed=embed)

@@ -12,7 +12,9 @@ from profiles import profiles
 # These are enough to connect the bot without reading message contents
 intents = discord.Intents.default()
 
+# Extend the Discord client with the setup this bot needs
 class MapleClient(discord.Client):
+    # Discord calls this once during login, before the bot starts handling events
     async def setup_hook(self):
 
         # Create the local profile table before players can run commands
@@ -21,16 +23,16 @@ class MapleClient(discord.Client):
         # Add /training and its commands to the tree
         tree.add_command(training)
 
-        # Add /profiles and its commands to the tree
+        # Add /profile and its commands to the tree
         tree.add_command(profiles)
         
-        # Register our slash commands with Discord when the bot starts.
+        # Register our slash commands with Discord when the bot starts
         await tree.sync()
 
-# Create our client using the startup behavior defined above.
+# Create our client using the startup behavior defined above
 client = MapleClient(intents=intents)
 
-# A command tree holds the slash commands available through this bot.
+# A command tree holds the slash commands available through this bot
 tree = app_commands.CommandTree(client)
 
 @client.event
@@ -39,7 +41,7 @@ async def on_ready():
     print(f"Connected as {client.user}!")
 
 
-# Find the .env file beside this Python file.
+# Find the .env file beside this Python file
 env_path = Path(__file__).resolve().parent / ".env"
 
 # Load its settings into this program's environment variables

@@ -2,17 +2,18 @@ import discord
 from discord import app_commands
 
 import httpx
-from api_client import get_profile
-from database import save_player_profile
+from api_client import get_profile, put_profile
 
-# Put profile commands under /profile, just like the /training group.
+# Group the profile commands under /profile
 profiles = app_commands.Group(
     name="profile",
     description="Manage your MapleStory character profile.",
 )
 
+# Display a dropdown with the classes available at the chosen level
 class ClassPicker(discord.ui.View):
     def __init__(self, level: int):
+        # Store the level for the save callback and give the player two minutes to choose
         super().__init__(timeout=120)
         self.level = level
 
@@ -33,13 +34,13 @@ class ClassPicker(discord.ui.View):
                 "Assassin", "Bandit",  # Thief
             ]
 
-        # Fill in the dropdown after we know the player's level.
+        # Fill in the dropdown after we know the player's level
         self.choose_class.options = [
             discord.SelectOption(label=name, value=name)
             for name in class_names
         ]
 
-    # Once a level is chosen, a dropbox is displayed
+    # Discord calls this method when the player selects a class
     @discord.ui.select(placeholder="Choose your character's class")
     async def choose_class(
         self,
@@ -49,12 +50,22 @@ class ClassPicker(discord.ui.View):
         # The menu allows one choice, so grab the first selected value
         character_class = menu.values[0]
 
-        # Save the profile in the database
-        save_player_profile(interaction.user.id, self.level, character_class)
+        # Acknowledge the selection while we wait for the API
+        await interaction.response.defer()
 
-        # Replace the menu with a preview of the chosen level and class (edits message)
-        await interaction.response.edit_message(
-            content=f"You selected **level {self.level} {character_class}**.",
+        try:
+            await put_profile(interaction.user.id, self.level, character_class)
+        except httpx.HTTPError:
+            # Keep the dropdown available so the player can try again
+            await interaction.edit_original_response(
+                content="I couldn't save your profile right now. Try choosing your class again.",
+                view=self,
+            )
+            return
+
+        # Confirm the save and remove the dropdown
+        await interaction.edit_original_response(
+            content=f"Saved your profile as a **level {self.level} {character_class}**!",
             view=None,
         )
 
@@ -86,6 +97,7 @@ async def show(interaction: discord.Interaction):
         )
         return
 
+    # The API client returns None when the player has no saved profile
     if saved is None:
         await interaction.response.send_message(
             "You don't have a profile yet. Use /profile edit to set one up!",

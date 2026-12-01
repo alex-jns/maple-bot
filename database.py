@@ -13,7 +13,7 @@ exp_engine = create_engine(f"sqlite:///{exp_path.as_uri()}?mode=ro&uri=true")
 # Open the player database for reading and writing, creating it if needed
 player_engine = create_engine(f"sqlite:///{player_path.as_uri()}?mode=rwc&uri=true")
 
-# Describe the existing table so SQLAlchemy knows its column names.
+# Describe the existing table so SQLAlchemy knows its column names
 level_exp = Table(
     "level_exp",
     MetaData(),
@@ -25,16 +25,16 @@ level_exp = Table(
 # Fetches the total EXP to reach a certain level (returns int or none)
 def get_total_exp_to_reach(level: int) -> int | None:
 
-    # Select the EXP total for the requested level.
+    # Select the EXP total for the requested level
     query = select(level_exp.c.total_exp_to_reach).where(
         level_exp.c.level == level
     )
 
-    # Return the EXP number, or None if the level is missing.
+    # Return the EXP number, or None if the level is missing
     with exp_engine.connect() as connection:
         return connection.execute(query).scalar_one_or_none()
 
-# Describes the player_profiles table that already exists in database.db
+# Describe the table that stores profiles in player_data.db
 player_profiles = Table(
     "player_profiles",
     MetaData(),
@@ -48,6 +48,7 @@ def get_exp_to_next(level: int) -> int | None:
 
     query = select(level_exp.c.exp_to_next).where(level_exp.c.level == level)
 
+    # Read the EXP value from the reference database
     with exp_engine.connect() as connection:
         return connection.execute(query).scalar_one_or_none()
 
@@ -94,6 +95,7 @@ def get_player_profile(user_id: int) -> dict | None:
     if row is None:
         return None
 
+    # Convert the row to a regular dictionary that the API can return as JSON
     return dict(row)
 
 # On training session end, update the database (user profile)

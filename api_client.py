@@ -1,7 +1,9 @@
 import httpx
 
+# The API runs locally beside the bot
 API_BASE_URL = "http://127.0.0.1:8000"
 
+# Fetch a profile or return None if the player has never saved one
 async def get_profile(user_id: int) -> dict | None:
 
     # Ask the API for this user's profile while letting the bot do other work
@@ -17,3 +19,15 @@ async def get_profile(user_id: int) -> dict | None:
 
     # Convert the JSON response into a Python dictionary
     return response.json()
+
+# Send a profile to the API for creation or update
+async def put_profile(user_id: int, level: int, character_class: str) -> None:
+    # Send the chosen level and class as JSON
+    async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
+        response = await client.put(
+            f"/profiles/{user_id}",
+            json={"level": level, "character_class": character_class},
+        )
+
+    # Let the Discord command handle a failed save
+    response.raise_for_status()

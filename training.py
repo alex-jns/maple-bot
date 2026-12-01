@@ -11,7 +11,7 @@ training = app_commands.Group(
     description="Track MapleStory training sessions.",
 )
 
-# Keep one active session per Discord user ID.
+# Keep one active session per Discord user ID in memory
 active_sessions = {}
 
 # Validate user inputs for starting and ending
@@ -25,6 +25,8 @@ def get_training_input_error(level: int, exp: int, mesos: int) -> str | None:
     if level == 100:
         if exp != 0:
             return "Enter 0 EXP at level 100 because there's no next level!"
+
+        # At the cap there is no next-level EXP value to check
         return None
 
     # Level must be between 1 and 100
@@ -80,7 +82,7 @@ async def start(
         await interaction.response.send_message(error, ephemeral=True)
         return
 
-    # Strip spaces so an area made entirely of spaces counts as empty.
+    # Strip spaces so an area made entirely of spaces counts as empty
     area = area.strip()
     if not area:
         await interaction.response.send_message(
@@ -165,8 +167,8 @@ async def end(
         await interaction.response.send_message(error, ephemeral=True)
         return
 
-    # Find the difference of start and end values
-    # Players can lose up to 10% EXP on death, so negative values are valid (cannot level down)
+    # Combine the EXP needed to reach each level with progress within that level
+    # EXP loss from deaths can make the difference negative
     starting_total = starting_base + session["exp"]
     ending_total = ending_base + exp
     exp_change = ending_total - starting_total
@@ -177,7 +179,7 @@ async def end(
     elapsed = datetime.now(timezone.utc) - session["started_at"]
     elapsed_seconds = elapsed.total_seconds()
 
-    # Difference can't be less than or equal to zero
+    # A zero or negative duration cannot give a meaningful hourly rate
     if elapsed_seconds <= 0:
         await interaction.response.send_message(
             "I couldn't measure the session time. Try /training end again in a moment!",
@@ -223,19 +225,21 @@ async def end(
                 ending_level=level,
             )
         except SQLAlchemyError:
+            # Leave the active session open so the player can retry the save
             await interaction.response.send_message(
                 "I couldn't save your new level because your session is still open. Try /training end again in a moment!",
                 ephemeral=True,
             )
             return
 
+        # The profile may have been edited while the training session was open
         if not updated:
             embed.set_footer(text="Your profile changed during this session!")
 
     # Send the card to the channel
     await interaction.response.send_message(embed=embed)
 
-    # Finally, clear the session so the user can start another
+    # Clear only the session we just finished in case it changed while sending the card
     user_id = interaction.user.id
     if active_sessions.get(user_id) is session:
         del active_sessions[user_id]

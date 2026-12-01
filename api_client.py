@@ -31,3 +31,14 @@ async def put_profile(user_id: int, level: int, character_class: str) -> None:
 
     # Let the Discord command handle a failed save
     response.raise_for_status()
+
+# Fetch the EXP needed to reach the next level given a level
+async def get_level_exp(level: int) -> dict:
+    
+    # Ask the API for the EXP values for this level
+    async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
+        response = await client.get(f"/levels/{level}/exp")
+
+    # Let the Discord command handle a failed lookup
+    response.raise_for_status()
+    return response.json()

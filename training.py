@@ -3,7 +3,7 @@ from discord import app_commands
 from datetime import datetime, timezone
 
 import httpx
-from api_client import get_profile
+from api_client import get_profile, get_level_exp
 from sqlalchemy.exc import SQLAlchemyError
 from database import get_total_exp_to_reach, get_player_profile, update_player_level, get_exp_to_next
 
@@ -18,7 +18,9 @@ training = app_commands.Group(
 active_sessions = {}
 
 # Validate user inputs for starting and ending
-def get_training_input_error(level: int, exp: int, mesos: int) -> str | None:
+def get_training_input_error(
+    level: int, exp: int, mesos: int, exp_limit: int | None
+) -> str | None:
 
     # Players enter their current EXP and meso; cannot be negative
     if exp < 0 or mesos < 0:
@@ -33,7 +35,6 @@ def get_training_input_error(level: int, exp: int, mesos: int) -> str | None:
         return None
 
     # Level must be between 1 and 100
-    exp_limit = get_exp_to_next(level)
     if exp_limit is None:
         return "Enter a character level from 1 to 100!"
 
@@ -67,14 +68,6 @@ async def start(
         )
         return
 
-    # Check after the API call because another start could have finished while we waited
-    if user_id in active_sessions:
-        await interaction.response.send_message(
-            "You already have an active training session. Use /training end to finish it first!",
-            ephemeral=True,
-        )
-        return
-
     # The API client returns None when the player hasn't saved a profile
     if profile is None:
         await interaction.response.send_message(
@@ -86,8 +79,19 @@ async def start(
     level = profile["level"]
     character_class = profile["character_class"]
 
-    # Check for correct inputs
-    error = get_training_input_error(level, exp, mesos)
+    try:
+        # Use the saved profile's level to look up the EXP limit
+        level_exp = await get_level_exp(level)
+    except httpx.HTTPError:
+        await interaction.response.send_message(
+            "I couldn't look up EXP for your level right now. Try /training start again in a moment!",
+            ephemeral=True,
+        )
+        return
+
+    # The API returns None for the next-level EXP at level 100
+    exp_limit = level_exp["exp_to_next"]
+    error = get_training_input_error(level, exp, mesos, exp_limit)
 
     # If inputs are wrong, send a private message
     if error is not None:
@@ -99,6 +103,14 @@ async def start(
     if not area:
         await interaction.response.send_message(
             "Enter a training area, such as Ant Tunnel!",
+            ephemeral=True,
+        )
+        return
+
+    # Check after the API call because another start could have finished while we waited
+    if user_id in active_sessions:
+        await interaction.response.send_message(
+            "You already have an active training session. Use /training end to finish it first!",
             ephemeral=True,
         )
         return
@@ -171,8 +183,11 @@ async def end(
         )
         return
 
+    # Read the EXP limit from SQLite until /training end moves to the API
+    exp_limit = get_exp_to_next(level)
+
     # Check for valid user inputs
-    error = get_training_input_error(level, exp, mesos)
+    error = get_training_input_error(level, exp, mesos, exp_limit)
 
     # If user inputs are incorrect, send private message
     if error is not None:

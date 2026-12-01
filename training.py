@@ -1,6 +1,9 @@
 import discord
 from discord import app_commands
 from datetime import datetime, timezone
+
+import httpx
+from api_client import get_profile
 from sqlalchemy.exc import SQLAlchemyError
 from database import get_total_exp_to_reach, get_player_profile, update_player_level, get_exp_to_next
 
@@ -53,17 +56,26 @@ async def start(
     # Gets the user's id
     user_id = interaction.user.id
 
-    # Check if user is mid-session before starting a new one
-    if user_id in active_sessions:
+    try:
+        # Ask the API for the player's saved profile
+        profile = await get_profile(user_id)
+    except httpx.HTTPError:
+        # An API failure gets a private retry message
         await interaction.response.send_message(
-            "You already have an active training session. Use /training end when you're ready to finish!",
+            "I couldn't load your profile right now. Try /training start again in a moment!",
             ephemeral=True,
         )
         return
 
-    # Load the player's saved level and class before starting the timer
-    profile = get_player_profile(user_id)
+    # Check after the API call because another start could have finished while we waited
+    if user_id in active_sessions:
+        await interaction.response.send_message(
+            "You already have an active training session. Use /training end to finish it first!",
+            ephemeral=True,
+        )
+        return
 
+    # The API client returns None when the player hasn't saved a profile
     if profile is None:
         await interaction.response.send_message(
             "Set up your character with /profile edit, then try /training start again!",

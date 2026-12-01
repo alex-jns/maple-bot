@@ -58,7 +58,7 @@ class ClassPicker(discord.ui.View):
         except httpx.HTTPError:
             # Keep the dropdown available so the player can try again
             await interaction.edit_original_response(
-                content="I couldn't save your profile right now. Try choosing your class again.",
+                content="I couldn't save your profile right now. Try choosing your class again!",
                 view=self,
             )
             return

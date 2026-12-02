@@ -1,9 +1,9 @@
 import discord
 from discord import app_commands
 from datetime import datetime, timezone
-from sqlalchemy.exc import SQLAlchemyError
-from database import get_total_exp_to_reach, get_player_profile, update_player_level, get_exp_to_next
 
+import httpx
+from api_client import get_profile, get_level_exp, patch_profile_level
 
 # Creates the training command group
 training = app_commands.Group(
@@ -11,11 +11,13 @@ training = app_commands.Group(
     description="Track MapleStory training sessions.",
 )
 
-# Keep one active session per Discord user ID.
+# Keep one active session per Discord user ID in memory
 active_sessions = {}
 
 # Validate user inputs for starting and ending
-def get_training_input_error(level: int, exp: int, mesos: int) -> str | None:
+def get_training_input_error(
+    level: int, exp: int, mesos: int, exp_limit: int | None
+) -> str | None:
 
     # Players enter their current EXP and meso; cannot be negative
     if exp < 0 or mesos < 0:
@@ -25,10 +27,11 @@ def get_training_input_error(level: int, exp: int, mesos: int) -> str | None:
     if level == 100:
         if exp != 0:
             return "Enter 0 EXP at level 100 because there's no next level!"
+
+        # At the cap there is no next-level EXP value to check
         return None
 
     # Level must be between 1 and 100
-    exp_limit = get_exp_to_next(level)
     if exp_limit is None:
         return "Enter a character level from 1 to 100!"
 
@@ -51,17 +54,18 @@ async def start(
     # Gets the user's id
     user_id = interaction.user.id
 
-    # Check if user is mid-session before starting a new one
-    if user_id in active_sessions:
+    try:
+        # Ask the API for the player's saved profile
+        profile = await get_profile(user_id)
+    except httpx.HTTPError:
+        # An API failure gets a private retry message
         await interaction.response.send_message(
-            "You already have an active training session. Use /training end when you're ready to finish!",
+            "I couldn't load your profile right now. Try /training start again in a moment!",
             ephemeral=True,
         )
         return
 
-    # Load the player's saved level and class before starting the timer
-    profile = get_player_profile(user_id)
-
+    # The API client returns None when the player hasn't saved a profile
     if profile is None:
         await interaction.response.send_message(
             "Set up your character with /profile edit, then try /training start again!",
@@ -72,15 +76,26 @@ async def start(
     level = profile["level"]
     character_class = profile["character_class"]
 
-    # Check for correct inputs
-    error = get_training_input_error(level, exp, mesos)
+    try:
+        # Use the saved profile's level to look up the EXP limit
+        level_exp = await get_level_exp(level)
+    except httpx.HTTPError:
+        await interaction.response.send_message(
+            "I couldn't look up EXP for your level right now. Try /training start again in a moment!",
+            ephemeral=True,
+        )
+        return
+
+    # The API returns None for the next-level EXP at level 100
+    exp_limit = level_exp["exp_to_next"]
+    error = get_training_input_error(level, exp, mesos, exp_limit)
 
     # If inputs are wrong, send a private message
     if error is not None:
         await interaction.response.send_message(error, ephemeral=True)
         return
 
-    # Strip spaces so an area made entirely of spaces counts as empty.
+    # Strip spaces so an area made entirely of spaces counts as empty
     area = area.strip()
     if not area:
         await interaction.response.send_message(
@@ -89,10 +104,20 @@ async def start(
         )
         return
 
+    # Check after the API call because another start could have finished while we waited
+    if user_id in active_sessions:
+        await interaction.response.send_message(
+            "You already have an active training session. Use /training end to finish it first!",
+            ephemeral=True,
+        )
+        return
+
     # Save these values so /training end can look them up later
     active_sessions[user_id] = {
         "area": area,
         "level": level,
+        # Reuse the cumulative starting EXP later to avoid another lookup
+        "starting_base": level_exp["total_exp_to_reach"],
         "character_class": character_class,
         "exp": exp,
         "mesos": mesos,
@@ -138,11 +163,9 @@ async def end(
 
     # Look up the EXP needed to reach level from level 1
     starting_level = session["level"]
-    starting_base = get_total_exp_to_reach(starting_level)
-    ending_base = get_total_exp_to_reach(level)
 
-    # Level must be a valid number between 1 and 100
-    if starting_base is None or ending_base is None:
+    # Check the ending level before making an API request
+    if level < 1 or level > 100:
         await interaction.response.send_message(
             "Enter a level from 1 to 100!",
             ephemeral=True,
@@ -157,16 +180,32 @@ async def end(
         )
         return
 
+    try:
+        # One request gives us both EXP values for the ending level
+        ending_level_exp = await get_level_exp(level)
+    except httpx.HTTPError:
+        # Leave the session open so the player can retry
+        await interaction.response.send_message(
+            "I couldn't look up EXP right now. Your session is still open. Try /training end again in a moment!",
+            ephemeral=True,
+        )
+        return
+
+    # Use the starting value we saved and the ending values we just fetched
+    starting_base = session["starting_base"]
+    ending_base = ending_level_exp["total_exp_to_reach"]
+    exp_limit = ending_level_exp["exp_to_next"]
+
     # Check for valid user inputs
-    error = get_training_input_error(level, exp, mesos)
+    error = get_training_input_error(level, exp, mesos, exp_limit)
 
     # If user inputs are incorrect, send private message
     if error is not None:
         await interaction.response.send_message(error, ephemeral=True)
         return
 
-    # Find the difference of start and end values
-    # Players can lose up to 10% EXP on death, so negative values are valid (cannot level down)
+    # Combine the EXP needed to reach each level with progress within that level
+    # EXP loss from deaths can make the difference negative
     starting_total = starting_base + session["exp"]
     ending_total = ending_base + exp
     exp_change = ending_total - starting_total
@@ -177,7 +216,7 @@ async def end(
     elapsed = datetime.now(timezone.utc) - session["started_at"]
     elapsed_seconds = elapsed.total_seconds()
 
-    # Difference can't be less than or equal to zero
+    # A zero or negative duration cannot give a meaningful hourly rate
     if elapsed_seconds <= 0:
         await interaction.response.send_message(
             "I couldn't measure the session time. Try /training end again in a moment!",
@@ -213,29 +252,36 @@ async def end(
         inline=True,
     )
 
-    # Save the new level before announcing the result and closing the session
-    if level != starting_level:
+    # Save a new profile level only when the player leveled up
+    if level > starting_level:
+
         try:
-            updated = update_player_level(
+            # Send the starting profile details so the API can check for edits
+            updated = await patch_profile_level(
                 user_id=interaction.user.id,
                 starting_level=starting_level,
                 starting_class=session["character_class"],
                 ending_level=level,
             )
-        except SQLAlchemyError:
+        except httpx.HTTPError:
+            # Keep the session open so the player can retry the save
             await interaction.response.send_message(
-                "I couldn't save your new level because your session is still open. Try /training end again in a moment!",
+                "I couldn't save your new level. Your session is still open. "
+                "Try /training end again in a moment!",
                 ephemeral=True,
             )
             return
-
+        
+        # A profile conflict still lets the player finish the training session
         if not updated:
-            embed.set_footer(text="Your profile changed during this session!")
+            embed.set_footer(
+                text="Your training result was calculated."
+            )
 
     # Send the card to the channel
     await interaction.response.send_message(embed=embed)
 
-    # Finally, clear the session so the user can start another
+    # Clear only the session we just finished in case it changed while sending the card
     user_id = interaction.user.id
     if active_sessions.get(user_id) is session:
         del active_sessions[user_id]

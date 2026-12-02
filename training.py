@@ -119,6 +119,7 @@ async def start(
     active_sessions[user_id] = {
         "area": area,
         "level": level,
+        "starting_base": level_exp["total_exp_to_reach"],
         "character_class": character_class,
         "exp": exp,
         "mesos": mesos,
@@ -164,11 +165,9 @@ async def end(
 
     # Look up the EXP needed to reach level from level 1
     starting_level = session["level"]
-    starting_base = get_total_exp_to_reach(starting_level)
-    ending_base = get_total_exp_to_reach(level)
 
-    # Level must be a valid number between 1 and 100
-    if starting_base is None or ending_base is None:
+    # Check the ending level before making an API request
+    if level < 1 or level > 100:
         await interaction.response.send_message(
             "Enter a level from 1 to 100!",
             ephemeral=True,
@@ -183,8 +182,21 @@ async def end(
         )
         return
 
-    # Read the EXP limit from SQLite until /training end moves to the API
-    exp_limit = get_exp_to_next(level)
+    try:
+        # One request gives us both EXP values for the ending level
+        ending_level_exp = await get_level_exp(level)
+    except httpx.HTTPError:
+        # Leave the session open so the player can retry
+        await interaction.response.send_message(
+            "I couldn't look up EXP right now. Your session is still open. Try /training end again in a moment!",
+            ephemeral=True,
+        )
+        return
+
+    # Use the starting value we saved and the ending values we just fetched
+    starting_base = session["starting_base"]
+    ending_base = ending_level_exp["total_exp_to_reach"]
+    exp_limit = ending_level_exp["exp_to_next"]
 
     # Check for valid user inputs
     error = get_training_input_error(level, exp, mesos, exp_limit)

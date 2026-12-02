@@ -1,8 +1,8 @@
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints
 from fastapi import FastAPI, HTTPException
-from database import get_player_profile, initialize_player_database, save_player_profile, get_exp_to_next, get_total_exp_to_reach, update_player_level
+from database import get_player_profile, initialize_player_database, save_player_profile, get_exp_to_next, get_total_exp_to_reach, update_player_level, add_party_queue_entry
 
 # Set up the database before the API accepts requests
 @asynccontextmanager
@@ -94,3 +94,28 @@ def write_profile_level(user_id: int, change: LevelUpdate):
     # A conflict means the saved profile no longer matches the starting values
     if not updated:
         raise HTTPException(status_code=409, detail="Profile no longer matches.")
+
+# Describe what the bot sends when a player joins
+class PartyJoinInput(BaseModel):
+    server_id: int = Field(gt=0)
+    user_id: int = Field(gt=0)
+
+    # Literal means the API accepts only the values listed here
+    world: Literal["windia", "zenith"]
+    quest: Literal["moon_bunny", "kpq_bonus", "kpq_rush", "fhpq"]
+
+# Return 201 when a new queue entry is created
+@app.post("/party/queue", status_code=201)
+def join_party_queue(entry: PartyJoinInput):
+    joined = add_party_queue_entry(
+        server_id=entry.server_id,
+        user_id=entry.user_id,
+        world=entry.world,
+        quest=entry.quest,
+    )
+
+    # A player can only wait in one queue per Discord server
+    if not joined:
+        raise HTTPException(status_code=409, detail="You are already in a party queue!")
+
+    return {"status": "queued"}

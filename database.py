@@ -132,8 +132,33 @@ party_queue = Table(
     Column("user_id", Integer, nullable=False),
     Column("world", String, nullable=False),        # Players on different worlds can't party together
     Column("quest", String, nullable=False),        # The actual name of the party quest
-    Column("description", String, nullable=False),  # e.g. Casual, Rush, Chill
 
     # Allow one queue entry per player in each Discord server
     UniqueConstraint("server_id", "user_id"),
 )
+
+# Handles adding a player to the queue
+def add_party_queue_entry(
+    server_id: int,
+    user_id: int,
+    world: str,
+    quest: str,
+) -> bool:
+    
+    # Build one queue entry for the player
+    entry = insert(party_queue).values(
+        server_id=server_id,
+        user_id=user_id,
+        world=world,
+        quest=quest,
+    )
+
+    # Keep the existing entry if this player is already queued in this server
+    statement = entry.on_conflict_do_nothing(
+        index_elements=[party_queue.c.server_id, party_queue.c.user_id],
+    )
+
+    # True means SQLite added a new row
+    with player_engine.begin() as connection:
+        result = connection.execute(statement)
+        return result.rowcount == 1

@@ -1,5 +1,5 @@
 from pathlib import Path
-from sqlalchemy import String, Column, Integer, MetaData, Table, create_engine, select, update
+from sqlalchemy import String, Column, Integer, MetaData, Table, create_engine, select, update, UniqueConstraint
 from sqlalchemy.dialects.sqlite import insert
 
 # Find the app's database beside this file
@@ -57,6 +57,9 @@ def initialize_player_database() -> None:
 
     # Create the profile table if it is missing
     player_profiles.create(player_engine, checkfirst=True)
+
+    # Create the queue table on API startup if it is missing
+    party_queue.create(player_engine, checkfirst=True)
 
 # When editing a profile, saves the information to the database (creates and updates)
 def save_player_profile(user_id: int, level: int, character_class: str) -> None:
@@ -117,3 +120,20 @@ def update_player_level(
     with player_engine.begin() as connection:
         result = connection.execute(statement)
         return result.rowcount == 1
+
+# Each row represents one player waiting for a party
+party_queue = Table(
+    "party_queue",
+    MetaData(),
+
+    # SQLite assigns an ID when a player joins, so we can sort by join order
+    Column("id", Integer, primary_key=True),
+    Column("server_id", Integer, nullable=False),   # This can help is players are on different servers
+    Column("user_id", Integer, nullable=False),
+    Column("world", String, nullable=False),        # Players on different worlds can't party together
+    Column("quest", String, nullable=False),        # The actual name of the party quest
+    Column("description", String, nullable=False),  # e.g. Casual, Rush, Chill
+
+    # Allow one queue entry per player in each Discord server
+    UniqueConstraint("server_id", "user_id"),
+)

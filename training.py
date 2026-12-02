@@ -3,10 +3,7 @@ from discord import app_commands
 from datetime import datetime, timezone
 
 import httpx
-from api_client import get_profile, get_level_exp
-from sqlalchemy.exc import SQLAlchemyError
-from database import get_total_exp_to_reach, get_player_profile, update_player_level, get_exp_to_next
-
+from api_client import get_profile, get_level_exp, patch_profile_level
 
 # Creates the training command group
 training = app_commands.Group(
@@ -119,6 +116,7 @@ async def start(
     active_sessions[user_id] = {
         "area": area,
         "level": level,
+        # Reuse the cumulative starting EXP later to avoid another lookup
         "starting_base": level_exp["total_exp_to_reach"],
         "character_class": character_class,
         "exp": exp,
@@ -254,26 +252,31 @@ async def end(
         inline=True,
     )
 
-    # Save the new level before announcing the result and closing the session
-    if level != starting_level:
+    # Save a new profile level only when the player leveled up
+    if level > starting_level:
+
         try:
-            updated = update_player_level(
+            # Send the starting profile details so the API can check for edits
+            updated = await patch_profile_level(
                 user_id=interaction.user.id,
                 starting_level=starting_level,
                 starting_class=session["character_class"],
                 ending_level=level,
             )
-        except SQLAlchemyError:
-            # Leave the active session open so the player can retry the save
+        except httpx.HTTPError:
+            # Keep the session open so the player can retry the save
             await interaction.response.send_message(
-                "I couldn't save your new level because your session is still open. Try /training end again in a moment!",
+                "I couldn't save your new level. Your session is still open. "
+                "Try /training end again in a moment!",
                 ephemeral=True,
             )
             return
-
-        # The profile may have been edited while the training session was open
+        
+        # A profile conflict still lets the player finish the training session
         if not updated:
-            embed.set_footer(text="Your profile changed during this session!")
+            embed.set_footer(
+                text="Your training result was calculated."
+            )
 
     # Send the card to the channel
     await interaction.response.send_message(embed=embed)

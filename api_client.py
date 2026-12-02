@@ -34,7 +34,7 @@ async def put_profile(user_id: int, level: int, character_class: str) -> None:
 
 # Fetch the EXP needed to reach the next level given a level
 async def get_level_exp(level: int) -> dict:
-    
+
     # Ask the API for the EXP values for this level
     async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
         response = await client.get(f"/levels/{level}/exp")
@@ -42,3 +42,30 @@ async def get_level_exp(level: int) -> dict:
     # Let the Discord command handle a failed lookup
     response.raise_for_status()
     return response.json()
+
+# Return True for a saved level and False if the profile no longer matches
+async def patch_profile_level(
+    user_id: int,
+    starting_level: int,
+    starting_class: str,
+    ending_level: int,
+) -> bool:
+
+    # Send the original profile values and the level we want to save
+    async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
+        response = await client.patch(
+            f"/profiles/{user_id}/level",
+            json={
+                "starting_level": starting_level,
+                "starting_class": starting_class,
+                "ending_level": ending_level,
+            },
+        )
+
+    # Let training finish even when the profile no longer matches
+    if response.status_code == 409:
+        return False
+
+    # Let the command handle other failures and keep the session open
+    response.raise_for_status()
+    return True

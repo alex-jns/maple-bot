@@ -17,9 +17,6 @@ class MapleClient(discord.Client):
     # Discord calls this once during login, before the bot starts handling events
     async def setup_hook(self):
 
-        # Create the local profile table before players can run commands
-        initialize_player_database()
-
         # Add /training and its commands to the tree
         tree.add_command(training)
 

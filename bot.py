@@ -4,7 +4,6 @@ from dotenv import load_dotenv
 
 import discord
 from discord import app_commands
-from database import initialize_player_database
 from training import training
 from profiles import profiles
 

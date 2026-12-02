@@ -99,6 +99,17 @@ Wait for `Connected as ...!` in the terminal. In your test server, run `/hello` 
 
 Training sessions can span level-ups. Profiles are saved in the local `player_data.db` file. Active training sessions are cleared when the bot restarts.
 
+## API endpoints
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/profiles/{user_id}` | Read a saved profile |
+| `PUT` | `/profiles/{user_id}` | Create or update a profile |
+| `GET` | `/levels/{level}/exp` | Look up EXP requirements for a level |
+| `PATCH` | `/profiles/{user_id}/level` | Save a level-up if the profile still matches the start of the session |
+
+Once the API is running, use the [interactive API docs](http://127.0.0.1:8000/docs) to see the request fields and try the endpoints.
+
 ## Sources
 
 The `level_exp` table in `classic_exp.db` contains the MapleStory Classic World Grand Launch EXP curve. It covers levels 1–100, with no next-level requirement at the level cap.

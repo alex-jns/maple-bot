@@ -1,5 +1,5 @@
 from pathlib import Path
-from sqlalchemy import String, Column, Integer, MetaData, Table, create_engine, select, update, UniqueConstraint
+from sqlalchemy import String, Column, Integer, MetaData, Table, create_engine, select, delete, update, UniqueConstraint
 from sqlalchemy.dialects.sqlite import insert
 
 # Find the app's database beside this file
@@ -159,6 +159,20 @@ def add_party_queue_entry(
     )
 
     # True means SQLite added a new row
+    with player_engine.begin() as connection:
+        result = connection.execute(statement)
+        return result.rowcount == 1
+
+# Handles removing a player from the queue
+def remove_party_queue_entry(server_id: int, user_id: int) -> bool:
+    
+    # Find this player's entry in this Discord server
+    statement = delete(party_queue).where(
+        party_queue.c.server_id == server_id,
+        party_queue.c.user_id == user_id,
+    )
+
+    # True means one waiting entry was removed
     with player_engine.begin() as connection:
         result = connection.execute(statement)
         return result.rowcount == 1

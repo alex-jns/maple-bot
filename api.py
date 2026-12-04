@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints
 from fastapi import FastAPI, HTTPException
-from database import remove_party_queue_entry, get_player_profile, initialize_player_database, save_player_profile, get_exp_to_next, get_total_exp_to_reach, update_player_level, add_party_queue_entry
+from database import get_party_queue_status, remove_party_queue_entry, get_player_profile, initialize_player_database, save_player_profile, get_exp_to_next, get_total_exp_to_reach, update_player_level, add_party_queue_entry
 
 # Set up the database before the API accepts requests
 @asynccontextmanager
@@ -128,3 +128,15 @@ def leave_party_queue(server_id: int, user_id: int):
     # A 404 tells the bot the player has no waiting entry here
     if not removed:
         raise HTTPException(status_code=404, detail="You are not in a party queue!")
+
+# Return 200 OK unless it's not here (then it's 404)
+@app.get("/party/queue/{server_id}/{user_id}")
+def read_party_queue_status(server_id: int, user_id: int):
+
+    # A missing entry means the player is not currently waiting
+    status = get_party_queue_status(server_id, user_id)
+    
+    if status is None:
+        raise HTTPException(status_code=404, detail="You are not in a party queue!")
+
+    return status

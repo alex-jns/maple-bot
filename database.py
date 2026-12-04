@@ -1,5 +1,5 @@
 from pathlib import Path
-from sqlalchemy import String, Column, Integer, MetaData, Table, create_engine, select, delete, update, UniqueConstraint
+from sqlalchemy import String, Column, Integer, MetaData, Table, func, create_engine, select, delete, update, UniqueConstraint
 from sqlalchemy.dialects.sqlite import insert
 
 # Find the app's database beside this file
@@ -176,3 +176,32 @@ def remove_party_queue_entry(server_id: int, user_id: int) -> bool:
     with player_engine.begin() as connection:
         result = connection.execute(statement)
         return result.rowcount == 1
+
+# Finds out how many people are waiting in queue on a given world & server
+def get_party_queue_status(server_id: int, user_id: int) -> dict | None:
+
+    # Find the world and quest the player joined in this server
+    entry_query = select(party_queue.c.world, party_queue.c.quest).where(
+        party_queue.c.server_id == server_id,
+        party_queue.c.user_id == user_id,
+    )
+
+    with player_engine.connect() as connection:
+        entry = connection.execute(entry_query).mappings().one_or_none()
+
+        if entry is None:
+            return None
+
+        # Count everyone waiting in this same server, world, and quest
+        count_query = select(func.count()).select_from(party_queue).where(
+            party_queue.c.server_id == server_id,
+            party_queue.c.world == entry["world"],
+            party_queue.c.quest == entry["quest"],
+        )
+        waiting = connection.execute(count_query).scalar_one()
+
+    return {
+        "world": entry["world"],
+        "quest": entry["quest"],
+        "waiting": waiting,
+    }

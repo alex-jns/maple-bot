@@ -69,3 +69,31 @@ async def patch_profile_level(
     # Let the command handle other failures and keep the session open
     response.raise_for_status()
     return True
+
+# Sends a POST to the /party/queue endpoint
+async def join_party_queue(
+    server_id: int,
+    user_id: int,
+    world: str,
+    quest: str,
+) -> bool:
+    
+    # Send the player and their choices to the join endpoint
+    async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
+        response = await client.post(
+            "/party/queue",
+            json={
+                "server_id": server_id,
+                "user_id": user_id,
+                "world": world,
+                "quest": quest,
+            },
+        )
+
+    # A 409 means the player already has a queue entry in this server
+    if response.status_code == 409:
+        return False
+
+    # Let the Discord command handle any other request failure
+    response.raise_for_status()
+    return True

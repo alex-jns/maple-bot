@@ -97,3 +97,18 @@ async def join_party_queue(
     # Let the Discord command handle any other request failure
     response.raise_for_status()
     return True
+
+# Send a DELETE request to the /party/queue/{server_id}/{user_id} endpoint
+async def leave_party_queue(server_id: int, user_id: int) -> bool:
+
+    # Ask the API to remove this player's waiting entry
+    async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
+        response = await client.delete(f"/party/queue/{server_id}/{user_id}")
+
+    # A missing entry is a normal outcome when trying to leave
+    if response.status_code == 404:
+        return False
+
+    # Let the Discord command handle any other request failure
+    response.raise_for_status()
+    return True

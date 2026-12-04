@@ -2,7 +2,7 @@ import discord
 import httpx
 from discord import app_commands
 
-from api_client import join_party_queue
+from api_client import join_party_queue, leave_party_queue
 
 # Group matchmaking commands under /party
 party = app_commands.Group(
@@ -24,7 +24,7 @@ party = app_commands.Group(
     ],
 )
 
-# Defines what happens with /party join is called
+# Defines what happens when /party join is called
 async def join(
     interaction: discord.Interaction,
     world: app_commands.Choice[str],
@@ -65,4 +65,38 @@ async def join(
         message = "You're already in a party queue in this server!"
 
     # Edits the Discord message with the confirmation
+    await interaction.edit_original_response(content=message)
+
+# Defines what happens when /party leave is called
+@party.command(name="leave", description="Leave your party quest queue.")
+async def leave(interaction: discord.Interaction):
+
+    # The command uses the current server and the person who ran it
+    server_id = interaction.guild_id
+
+    # Checks if the command is sent in a Discord server (not a private message)
+    if server_id is None:
+        await interaction.response.send_message(
+            "Use /party leave in a Discord server.",
+            ephemeral=True,
+        )
+        return
+
+    # Acknowledge the command privately while the API works (thinking...)
+    await interaction.response.defer(ephemeral=True, thinking=True)
+
+    # Attempts to leave queue
+    try:
+        removed = await leave_party_queue(server_id, interaction.user.id)
+    except httpx.HTTPError:
+        await interaction.edit_original_response(
+            content="I couldn't leave the queue right now. Try /party leave again in a moment!"
+        )
+        return
+
+    if removed:
+        message = "You left the party queue!"
+    else:
+        message = "You're not in a party queue in this server!"
+
     await interaction.edit_original_response(content=message)

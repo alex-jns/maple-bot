@@ -69,3 +69,61 @@ async def patch_profile_level(
     # Let the command handle other failures and keep the session open
     response.raise_for_status()
     return True
+
+# Sends a POST to the /party/queue endpoint
+async def join_party_queue(
+    server_id: int,
+    user_id: int,
+    world: str,
+    quest: str,
+) -> dict | None:
+    
+    # Send the player and their choices to the join endpoint
+    async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
+        response = await client.post(
+            "/party/queue",
+            json={
+                "server_id": server_id,
+                "user_id": user_id,
+                "world": world,
+                "quest": quest,
+            },
+        )
+
+    # A 409 means the player already has a queue entry in this server
+    if response.status_code == 409:
+        return None
+
+    # Let the Discord command handle any other request failure
+    response.raise_for_status()
+
+    # Read the list of matched Discord user IDs from the JSON response
+    return response.json()
+
+# Send a DELETE request to the /party/queue/{server_id}/{user_id} endpoint
+async def leave_party_queue(server_id: int, user_id: int) -> bool:
+
+    # Ask the API to remove this player's waiting entry
+    async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
+        response = await client.delete(f"/party/queue/{server_id}/{user_id}")
+
+    # A missing entry is a normal outcome when trying to leave
+    if response.status_code == 404:
+        return False
+
+    # Let the Discord command handle any other request failure
+    response.raise_for_status()
+    return True
+
+# Sends a GET request to /party/queue/{server_id}/{user_id}
+async def get_party_status(server_id: int, user_id: int) -> dict | None:
+
+    # Ask the API for this player's current queue
+    async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
+        response = await client.get(f"/party/queue/{server_id}/{user_id}")
+
+    if response.status_code == 404:
+        return None
+
+    response.raise_for_status()
+    return response.json()

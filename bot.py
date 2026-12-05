@@ -6,6 +6,7 @@ import discord
 from discord import app_commands
 from training import training
 from profiles import profiles
+from party_finder import party
 
 # Use Discord's standard set of events
 # These are enough to connect the bot without reading message contents
@@ -21,6 +22,9 @@ class MapleClient(discord.Client):
 
         # Add /profile and its commands to the tree
         tree.add_command(profiles)
+
+        # Add /party and its commands to the tree
+        tree.add_command(party)
         
         # Register our slash commands with Discord when the bot starts
         await tree.sync()

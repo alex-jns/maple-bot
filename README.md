@@ -96,6 +96,9 @@ Wait for `Connected as ...!` in the terminal. In your test server, run `/hello` 
 | `/profile show`   | Shows your saved level and class privately.                                                                                                     |
 | `/training start` | Enter your training area, current EXP, and current mesos. The bot uses the level and class from your saved profile.                             |
 | `/training end`   | Enter your ending level, EXP, and mesos. The bot shows the duration, net changes, and hourly rates, and updates your saved level if it changed. |
+| `/party join`     | Choose a world and quest to join a queue in your Discord server. The bot announces a match in the channel when the queue fills.                 |
+| `/party leave`    | Remove yourself from the queue in the current Discord server.                                                                                   |
+| `/party status`   | Privately check your queued world, quest, and how many players are waiting, including you.                                                      |
 
 Training sessions can span level-ups. Profiles are saved in the local `player_data.db` file. Active training sessions are cleared when the bot restarts.
 
@@ -107,6 +110,9 @@ Training sessions can span level-ups. Profiles are saved in the local `player_da
 | `PUT` | `/profiles/{user_id}` | Create or update a profile |
 | `GET` | `/levels/{level}/exp` | Look up EXP requirements for a level |
 | `PATCH` | `/profiles/{user_id}/level` | Save a level-up if the profile still matches the start of the session |
+| `POST` | `/party/queue` | Add a player to the selected queue and return the matched user IDs when enough players are waiting |
+| `GET` | `/party/queue/{server_id}/{user_id}` | Read a player's queue entry and count players waiting in the same server, world, and quest |
+| `DELETE` | `/party/queue/{server_id}/{user_id}` | Remove a player's waiting entry from the specified Discord server |
 
 Once the API is running, use the [interactive API docs](http://127.0.0.1:8000/docs) to see the request fields and try the endpoints.
 

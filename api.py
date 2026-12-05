@@ -1,8 +1,8 @@
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints
 from fastapi import FastAPI, HTTPException
-from database import get_player_profile, initialize_player_database, save_player_profile, get_exp_to_next, get_total_exp_to_reach, update_player_level
+from database import get_party_queue_status, remove_party_queue_entry, get_player_profile, initialize_player_database, save_player_profile, get_exp_to_next, get_total_exp_to_reach, update_player_level, add_party_queue_entry
 
 # Set up the database before the API accepts requests
 @asynccontextmanager
@@ -94,3 +94,59 @@ def write_profile_level(user_id: int, change: LevelUpdate):
     # A conflict means the saved profile no longer matches the starting values
     if not updated:
         raise HTTPException(status_code=409, detail="Profile no longer matches.")
+
+# Describe what the bot sends when a player joins
+class PartyJoinInput(BaseModel):
+    server_id: int = Field(gt=0)
+    user_id: int = Field(gt=0)
+
+    # Literal means the API accepts only the values listed here
+    world: Literal["windia", "zenith"]
+    quest: Literal["moon_bunny", "kpq_bonus", "kpq_rush"]
+
+# Each quest determines how many players are needed to form a party
+PARTY_SIZES = {
+    "moon_bunny": 3,
+    "kpq_bonus": 4,
+    "kpq_rush": 4,
+}
+
+# Returns 201 when someone joins the queue
+@app.post("/party/queue", status_code=201)
+def join_party_queue(entry: PartyJoinInput):
+    # Use the quest's required size when adding the player and checking for a match
+    matched_user_ids = add_party_queue_entry(
+        server_id=entry.server_id,
+        user_id=entry.user_id,
+        world=entry.world,
+        quest=entry.quest,
+        party_size=PARTY_SIZES[entry.quest],
+    )
+
+    # None means the insert was skipped because the player is already waiting
+    if matched_user_ids is None:
+        raise HTTPException(status_code=409, detail="You are already in a party queue!")
+
+    # An empty list tells Discord the player joined and is still waiting
+    return {"matched_user_ids": matched_user_ids}
+
+# Return 204 with an empty response after removing the queue entry
+@app.delete("/party/queue/{server_id}/{user_id}", status_code=204)
+def leave_party_queue(server_id: int, user_id: int):
+    removed = remove_party_queue_entry(server_id, user_id)
+
+    # A 404 tells the bot the player has no waiting entry here
+    if not removed:
+        raise HTTPException(status_code=404, detail="You are not in a party queue!")
+
+# Return 200 OK unless it's not here (then it's 404)
+@app.get("/party/queue/{server_id}/{user_id}")
+def read_party_queue_status(server_id: int, user_id: int):
+
+    # A missing entry means the player is not currently waiting
+    status = get_party_queue_status(server_id, user_id)
+    
+    if status is None:
+        raise HTTPException(status_code=404, detail="You are not in a party queue!")
+
+    return status

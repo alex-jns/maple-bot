@@ -137,32 +137,6 @@ party_queue = Table(
     UniqueConstraint("server_id", "user_id"),
 )
 
-# Handles adding a player to the queue
-def add_party_queue_entry(
-    server_id: int,
-    user_id: int,
-    world: str,
-    quest: str,
-) -> bool:
-    
-    # Build one queue entry for the player
-    entry = insert(party_queue).values(
-        server_id=server_id,
-        user_id=user_id,
-        world=world,
-        quest=quest,
-    )
-
-    # Keep the existing entry if this player is already queued in this server
-    statement = entry.on_conflict_do_nothing(
-        index_elements=[party_queue.c.server_id, party_queue.c.user_id],
-    )
-
-    # True means SQLite added a new row
-    with player_engine.begin() as connection:
-        result = connection.execute(statement)
-        return result.rowcount == 1
-
 # Handles removing a player from the queue
 def remove_party_queue_entry(server_id: int, user_id: int) -> bool:
     
@@ -205,3 +179,63 @@ def get_party_queue_status(server_id: int, user_id: int) -> dict | None:
         "quest": entry["quest"],
         "waiting": waiting,
     }
+
+# Adds a player to the party queue
+def add_party_queue_entry(
+    server_id: int,
+    user_id: int,
+    world: str,
+    quest: str,
+    party_size: int,
+) -> list[int] | None:
+    
+    # A duplicate returns None and a player still waiting gets an empty list
+
+    # Add one waiting entry and keep any entry the player already has
+    entry = insert(party_queue).values(
+        server_id=server_id,
+        user_id=user_id,
+        world=world,
+        quest=quest,
+    ).on_conflict_do_nothing(
+        # If already queued, skip the insert
+        index_elements=[party_queue.c.server_id, party_queue.c.user_id],
+    )
+
+    # Look for the oldest entries in this server, world, and quest
+    oldest_entries = (
+        select(party_queue.c.id, party_queue.c.user_id)
+        .where(
+            party_queue.c.server_id == server_id,
+            party_queue.c.world == world,
+            party_queue.c.quest == quest,
+        )
+        .order_by(party_queue.c.id)
+        .limit(party_size) # Returns at most enough players to fill a party
+    )
+
+    # Write first so another join cannot claim the same players mid-match
+    with player_engine.begin() as connection:
+
+        result = connection.execute(entry)
+
+        # The unique constraint skipped the insert if the player was already waiting
+        if result.rowcount == 0:
+            return None
+
+        # Read up to a full party from the queue after inserting the new entry
+        players = connection.execute(oldest_entries).all()
+
+        # Keep the entries in the queue until there are enough players
+        if len(players) < party_size:
+            return []
+
+        # Remove only the entries that formed this party
+        entry_ids = [player.id for player in players]
+
+        connection.execute(
+            delete(party_queue).where(party_queue.c.id.in_(entry_ids))
+        )
+
+        # Return Discord user IDs so the bot can mention the matched players
+        return [player.user_id for player in players]

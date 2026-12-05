@@ -46,7 +46,7 @@ async def join(
 
     # Attempt to join the party queue
     try:
-        joined = await join_party_queue(
+        result = await join_party_queue(
             server_id=server_id,
             user_id=interaction.user.id,
             world=world.value,
@@ -58,14 +58,41 @@ async def join(
         )
         return
 
-    # Use the display names in the player's confirmation
-    if joined:
-        message = f"You joined the **{world.name} · {quest.name}** queue!"
-    else:
-        message = "You're already in a party queue in this server!"
+    # A duplicate join gets a private explanation
+    if result is None:
+        await interaction.edit_original_response(
+            content="You're already in a party queue in this server!"
+        )
+        return
 
-    # Edits the Discord message with the confirmation
+    matched_user_ids = result["matched_user_ids"]
+
+    # The joining player may still be waiting if an older group filled first
+    if interaction.user.id in matched_user_ids:
+        message = "Your party is ready! Check the announcement in this channel."
+    else:
+        message = f"You joined the **{world.name} · {quest.name}** queue!"
+
+    # Update the private reply before posting a separate public announcement
     await interaction.edit_original_response(content=message)
+
+    # Only announce a party when the API returns a full group
+    if matched_user_ids:
+        # Turn the Discord user IDs into mentions so the players can be notified
+        mentions = [f"<@{user_id}>" for user_id in matched_user_ids]
+        players = ", ".join(mentions)
+        # The first player in join order is the suggested leader
+        leader = mentions[0]
+
+        await interaction.followup.send(
+            f"**Party found for {world.name} · {quest.name}!**\n"
+            f"Players: {players}\n"
+            f"Suggested leader: {leader}",
+            ephemeral=False,
+            allowed_mentions=discord.AllowedMentions(
+                users=True, roles=False, everyone=False
+            ),
+        )
 
 # Defines what happens when /party leave is called
 @party.command(name="leave", description="Leave your party quest queue.")

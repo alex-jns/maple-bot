@@ -76,7 +76,7 @@ async def join_party_queue(
     user_id: int,
     world: str,
     quest: str,
-) -> bool:
+) -> dict | None:
     
     # Send the player and their choices to the join endpoint
     async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
@@ -92,11 +92,13 @@ async def join_party_queue(
 
     # A 409 means the player already has a queue entry in this server
     if response.status_code == 409:
-        return False
+        return None
 
     # Let the Discord command handle any other request failure
     response.raise_for_status()
-    return True
+
+    # Read the list of matched Discord user IDs from the JSON response
+    return response.json()
 
 # Send a DELETE request to the /party/queue/{server_id}/{user_id} endpoint
 async def leave_party_queue(server_id: int, user_id: int) -> bool:

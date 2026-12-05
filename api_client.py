@@ -112,3 +112,16 @@ async def leave_party_queue(server_id: int, user_id: int) -> bool:
     # Let the Discord command handle any other request failure
     response.raise_for_status()
     return True
+
+# Sends a GET request to /party/queue/{server_id}/{user_id}
+async def get_party_status(server_id: int, user_id: int) -> dict | None:
+
+    # Ask the API for this player's current queue
+    async with httpx.AsyncClient(base_url=API_BASE_URL, timeout=2.0) as client:
+        response = await client.get(f"/party/queue/{server_id}/{user_id}")
+
+    if response.status_code == 404:
+        return None
+
+    response.raise_for_status()
+    return response.json()

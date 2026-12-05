@@ -2,7 +2,7 @@ import discord
 import httpx
 from discord import app_commands
 
-from api_client import join_party_queue, leave_party_queue
+from api_client import join_party_queue, leave_party_queue, get_party_status
 
 # Group matchmaking commands under /party
 party = app_commands.Group(
@@ -100,3 +100,53 @@ async def leave(interaction: discord.Interaction):
         message = "You're not in a party queue in this server!"
 
     await interaction.edit_original_response(content=message)
+
+# Defines what happens when /party status is called
+@party.command(name="status", description="Check your party quest queue.")
+async def status(interaction: discord.Interaction):
+
+    # Get the server id
+    server_id = interaction.guild_id
+
+    # If no server id, wasn't sent in a server (private message)
+    if server_id is None:
+        await interaction.response.send_message(
+            "Use /party status in a Discord server!",
+            ephemeral=True,
+        )
+        return
+
+    # Keep the queue status private while the API works
+    await interaction.response.defer(ephemeral=True, thinking=True)
+
+    # Get the status
+    try:
+        queue_status = await get_party_status(server_id, interaction.user.id)
+    except httpx.HTTPError:
+        await interaction.edit_original_response(
+            content="I couldn't check your queue right now. Try /party status again in a moment!"
+        )
+        return
+
+    # If no status: not in queue
+    if queue_status is None:
+        await interaction.edit_original_response(
+            content="You're not in a party queue. Use /party join to get started!"
+        )
+        return
+
+    # Show readable names in place of the values stored in SQLite
+    quest_names = {
+        "moon_bunny": "Moon Bunny's Rice Cake",
+        "kpq_bonus": "Kerning Party Quest (Bonus)",
+        "kpq_rush": "Kerning Party Quest (Rush)",
+        "fhpq": "Forgotten Hollow Party Quest",
+    }
+    
+    world = queue_status["world"].title()
+    quest = quest_names.get(queue_status["quest"], queue_status["quest"])
+    waiting = queue_status["waiting"]
+
+    await interaction.edit_original_response(
+        content=f"**{world} · {quest}**\nPlayers waiting, including you: **{waiting}**"
+    )
